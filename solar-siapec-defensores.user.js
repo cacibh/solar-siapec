@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Solar: defensores da planilha SIAPEC
 // @namespace    dpmg.infancia.siapec
-// @version      1.5.0
+// @version      1.5.2
 // @description  Mostra Inicial, Acompanhamento e Já atuaram (planilha SIAPEC convertido.xlsx) nos avisos de intimação e nos atendimentos do Solar.
 // @author       Heitor Baldez
 // @include      /^https?:\/\/solar\.[^\/]+\/.*$/
@@ -12,9 +12,12 @@
 // @grant        GM_xmlhttpRequest
 // @grant        GM_registerMenuCommand
 // @grant        GM_addStyle
-// @updateURL    https://raw.githubusercontent.com/hlbaldez/solar-siapec/main/solar-siapec-defensores.user.js
-// @downloadURL  https://raw.githubusercontent.com/hlbaldez/solar-siapec/main/solar-siapec-defensores.user.js
+// @updateURL    https://raw.githubusercontent.com/cacibh/solar-siapec/main/solar-siapec-defensores.user.js
+// @downloadURL  https://raw.githubusercontent.com/cacibh/solar-siapec/main/solar-siapec-defensores.user.js
 // @connect      sharepoint.com
+// @connect      microsoftonline.com
+// @connect      microsoft.com
+// @connect      live.com
 // @run-at       document-idle
 // @noframes
 // ==/UserScript==
@@ -445,7 +448,8 @@
           if (r.status >= 200 && r.status < 300 && bytes[0] === 0x50 && bytes[1] === 0x4b) resolve(buf);
           else reject(new Error(`Não recebi a planilha (HTTP ${r.status}). Verifique se você está logado no OneDrive neste navegador e se o link aponta para o arquivo.`));
         },
-        onerror: () => reject(new Error('Falha de rede ao baixar a planilha.')),
+        onerror: () => reject(new Error('Falha ao baixar a planilha. Abra o link da planilha numa nova aba, entre com seu e-mail institucional e tente de novo (menu do Tampermonkey: Atualizar planilha agora).')),
+        ontimeout: () => reject(new Error('Tempo esgotado ao baixar a planilha. Tente de novo.')),
       });
     });
   }
