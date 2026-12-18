@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Solar: defensores da planilha SIAPEC
 // @namespace    dpmg.infancia.siapec
-// @version      1.5.2
+// @version      1.5.3
 // @description  Mostra Inicial, Acompanhamento e Já atuaram (planilha SIAPEC convertido.xlsx) nos avisos de intimação e nos atendimentos do Solar.
 // @author       Heitor Baldez
 // @include      /^https?:\/\/solar\.[^\/]+\/.*$/
@@ -12,6 +12,7 @@
 // @grant        GM_xmlhttpRequest
 // @grant        GM_registerMenuCommand
 // @grant        GM_addStyle
+// @grant        GM_openInTab
 // @updateURL    https://raw.githubusercontent.com/cacibh/solar-siapec/main/solar-siapec-defensores.user.js
 // @downloadURL  https://raw.githubusercontent.com/cacibh/solar-siapec/main/solar-siapec-defensores.user.js
 // @connect      sharepoint.com
@@ -446,9 +447,9 @@
           const bytes = buf ? new Uint8Array(buf, 0, Math.min(4, buf.byteLength)) : [];
           // xlsx é um zip: começa com "PK"
           if (r.status >= 200 && r.status < 300 && bytes[0] === 0x50 && bytes[1] === 0x4b) resolve(buf);
-          else reject(new Error(`Não recebi a planilha (HTTP ${r.status}). Verifique se você está logado no OneDrive neste navegador e se o link aponta para o arquivo.`));
+          else reject(new Error(`Não consegui receber a planilha (código ${r.status}). Isso costuma acontecer quando você ainda não entrou na sua conta da Microsoft neste navegador, ou ainda não tem acesso ao arquivo.`));
         },
-        onerror: () => reject(new Error('Falha ao baixar a planilha. Abra o link da planilha numa nova aba, entre com seu e-mail institucional e tente de novo (menu do Tampermonkey: Atualizar planilha agora).')),
+        onerror: () => reject(new Error('Não consegui me conectar à planilha. Isso costuma acontecer quando você ainda não entrou na sua conta da Microsoft neste navegador.')),
         ontimeout: () => reject(new Error('Tempo esgotado ao baixar a planilha. Tente de novo.')),
       });
     });
@@ -458,6 +459,7 @@
     GM_setValue(CHAVE_DADOS, JSON.stringify(dados));
     GM_setValue(CHAVE_DATA, Date.now());
     carregarEmMemoria(dados);
+    document.querySelectorAll('.siapec-botao,.siapec-ajuda').forEach((e) => e.remove());
   }
 
   async function atualizarDoLink(avisar) {
@@ -471,8 +473,50 @@
       if (avisar) toast(`Planilha atualizada (${DADOS.pastas.length} pastas).`);
     } catch (e) {
       console.warn('[SIAPEC]', e);
-      toast(e.message, true);
+      if (avisar) mostrarAjuda(e.message);
+      else if (!DADOS && Date.now() - GM_getValue('siapec_ajuda_em', 0) > 36e5) {
+        GM_setValue('siapec_ajuda_em', Date.now());
+        mostrarAjuda(e.message);
+      } else toast(e.message, true);
     }
+  }
+
+  // Aviso grande, com botões, para quem não tem conhecimento técnico
+  function mostrarAjuda(msg) {
+    if (document.querySelector('.siapec-ajuda')) return;
+    const url = GM_getValue(CHAVE_URL, CONFIG.linkPlanilha);
+    const box = document.createElement('div');
+    box.className = 'siapec-ajuda';
+    box.innerHTML = `
+      <div class="siapec-ajuda-caixa">
+        <h3>SIAPEC: não foi possível carregar a planilha</h3>
+        <p>${esc(msg)}</p>
+        <p><b>Faça assim:</b></p>
+        <ol>
+          <li>Clique em <b>1. Abrir a planilha</b>. Vai abrir uma nova aba.</li>
+          <li>Se a Microsoft pedir, entre com seu <b>e-mail institucional</b> da Defensoria.</li>
+          <li>Quando a planilha aparecer, <b>feche essa aba</b> e volte para o Solar.</li>
+          <li>Clique em <b>2. Tentar de novo</b>.</li>
+        </ol>
+        <div class="siapec-ajuda-botoes">
+          <button data-a="abrir">1. Abrir a planilha</button>
+          <button data-a="denovo">2. Tentar de novo</button>
+          <button data-a="link" class="sec">Trocar o link</button>
+          <button data-a="fechar" class="sec">Fechar</button>
+        </div>
+      </div>`;
+    box.addEventListener('click', (ev) => {
+      const a = ev.target && ev.target.dataset && ev.target.dataset.a;
+      if (!a) return;
+      if (a === 'abrir') {
+        if (url) GM_openInTab(url, { active: true }); else { box.remove(); configurarLink(); }
+        return;
+      }
+      box.remove();
+      if (a === 'denovo') atualizarDoLink(true);
+      if (a === 'link') configurarLink();
+    });
+    document.body.appendChild(box);
   }
 
   function configurarLink() {
@@ -534,6 +578,16 @@
     .siapec-toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:100000;
       background:#1d3d5e;color:#fff;padding:8px 14px;border-radius:6px;font-size:13px}
     .siapec-toast.erro{background:#a12a2a}
+    .siapec-ajuda{position:fixed;inset:0;z-index:100001;background:rgba(0,0,0,.45);display:flex;
+      align-items:center;justify-content:center}
+    .siapec-ajuda-caixa{background:#fff;color:#222;max-width:520px;width:92%;padding:22px 26px;border-radius:10px;
+      font-size:15px;line-height:1.5;box-shadow:0 6px 30px rgba(0,0,0,.3)}
+    .siapec-ajuda-caixa h3{margin:0 0 10px;font-size:18px;color:#a12a2a}
+    .siapec-ajuda-caixa ol{margin:6px 0 14px 20px;padding:0}
+    .siapec-ajuda-botoes{display:flex;flex-wrap:wrap;gap:8px}
+    .siapec-ajuda-botoes button{border:0;border-radius:6px;padding:9px 14px;font-size:14px;cursor:pointer;
+      background:#1d3d5e;color:#fff}
+    .siapec-ajuda-botoes button.sec{background:#e3e8ee;color:#1d3d5e}
     .siapec-botao{position:fixed;right:16px;bottom:16px;z-index:99999;background:#1d3d5e;color:#fff;
       border:0;border-radius:6px;padding:6px 10px;font-size:12px;cursor:pointer}
   `);
@@ -855,11 +909,13 @@
     const idadeH = (Date.now() - GM_getValue(CHAVE_DATA, 0)) / 36e5;
     if (GM_getValue(CHAVE_URL, CONFIG.linkPlanilha) && (!DADOS || idadeH > CONFIG.horasParaAtualizar)) atualizarDoLink(false);
 
-    if (!DADOS && !GM_getValue(CHAVE_URL, CONFIG.linkPlanilha)) {
+    if (!DADOS) {
       const b = document.createElement('button');
       b.className = 'siapec-botao';
       b.textContent = 'SIAPEC: carregar planilha';
-      b.onclick = () => { b.remove(); configurarLink(); };
+      b.onclick = () => {
+        if (GM_getValue(CHAVE_URL, CONFIG.linkPlanilha)) atualizarDoLink(true); else configurarLink();
+      };
       document.body.appendChild(b);
     }
 
